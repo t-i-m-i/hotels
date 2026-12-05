@@ -1,16 +1,24 @@
 import BottomSheet from "@gorhom/bottom-sheet";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Dimensions,
+  StyleSheet as RNStyleSheet,
   Pressable,
-  ScrollView,
   Text,
   View,
 } from "react-native";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
 import {
   useCreateBooking,
@@ -19,12 +27,19 @@ import {
 import { useHotel, useHotelsInBounds } from "@/api/hooks/useHotels";
 import { HotelBookingSheet } from "@/components/HotelBookingSheet";
 import { HotelDetails } from "@/components/HotelDetails";
+import { HotelHero } from "@/components/HotelHero";
 import { HotelMap } from "@/components/HotelMap";
 import { ErrorText } from "@/components/ui/ErrorText";
 import useDateRangeSelection from "@/hooks/useDateRangeSelection";
 import { useSessionUser } from "@/hooks/useSessionUser";
 import { bboxAround, type Bounds } from "@/utils/geo";
 import { scheduleBookingConfirmedNotification } from "@/utils/notifications";
+
+// Scroll range (px) over which the small header title and background fade in.
+// The big hero title starts to slide under the header at ~90px and is fully
+// hidden by ~130px (hero padding + icon + gap + one title line).
+const HEADER_FADE_START = 90;
+const HEADER_FADE_END = 130;
 
 export default function HotelScreen() {
   const { hotelId } = useLocalSearchParams<{ hotelId?: string }>();
@@ -46,6 +61,8 @@ export default function HotelScreen() {
       : [hotel, ...nearby];
 
   const insets = useSafeAreaInsets();
+  const { theme } = useUnistyles();
+  const headerHeight = useHeaderHeight();
   const bottomSheetRef = useRef<BottomSheet>(null);
 
   const {
@@ -102,6 +119,21 @@ export default function HotelScreen() {
     );
   };
 
+  // Plain scroll handler rather than useScrollOffset(ref): this screen
+  // renders a spinner first, so the ScrollView ref isn't set on first render.
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
+  });
+  const headerFadeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [HEADER_FADE_START, HEADER_FADE_END],
+      [0, 1],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
   if (isLoading) {
     return (
       <View style={styles.center}>
@@ -122,13 +154,51 @@ export default function HotelScreen() {
     <View style={styles.flexView}>
       <Stack.Screen
         options={{
-          title: hotel?.name ?? "Hotel Details",
+          title: hotel.name,
+          headerTransparent: true,
+          // Small title + background fade in once the hero title has scrolled
+          // away; the native back button stays visible throughout.
+          headerTitle: () => (
+            <Animated.Text
+              numberOfLines={1}
+              style={[
+                {
+                  fontSize: 17,
+                  fontWeight: "600",
+                  color: theme.colors.text,
+                  maxWidth: 220,
+                },
+                headerFadeStyle,
+              ]}
+            >
+              {hotel.name}
+            </Animated.Text>
+          ),
+          headerBackground: () => (
+            <Animated.View
+              style={[
+                RNStyleSheet.absoluteFill,
+                {
+                  backgroundColor: theme.colors.background,
+                  borderBottomWidth: RNStyleSheet.hairlineWidth,
+                  borderBottomColor: theme.colors.border,
+                },
+                headerFadeStyle,
+              ]}
+            />
+          ),
         }}
       />
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.contentContainer}
+      <Animated.ScrollView
+        style={{ flex: 1 }}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
+        <HotelHero
+          name={hotel.name}
+          scrollY={scrollY}
+          topInset={headerHeight}
+        />
         <View style={styles.mapContainer}>
           <HotelMap
             hotels={mapHotels}
@@ -142,7 +212,7 @@ export default function HotelScreen() {
           bottomSheetRef={bottomSheetRef}
           selectedRange={selectedRange}
         />
-      </ScrollView>
+      </Animated.ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom }]}>
         {bookingError && <ErrorText message={bookingError.message} />}
@@ -182,15 +252,6 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-  },
-  scrollView: {
-    flex: 1,
-    // borderWidth: 1,
-    // borderColor: "tomato",
-  },
-  contentContainer: {
-    // borderWidth: 2,
-    // borderColor: "hotpink",
   },
   mapContainer: {
     height: Dimensions.get("window").height * 0.35,

@@ -17,7 +17,6 @@ export function HotelDetails({
   return (
     <>
       <View style={styles.container}>
-        <Text style={styles.name}>{hotel.name}</Text>
         <Text style={styles.location}>{hotel.location}</Text>
         <Text style={styles.description}>{hotel.description}</Text>
 
@@ -49,11 +48,6 @@ const styles = StyleSheet.create((theme) => ({
   container: {
     padding: 16,
     gap: 4,
-  },
-  name: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: theme.colors.text,
   },
   location: {
     fontSize: 14,
